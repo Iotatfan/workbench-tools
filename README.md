@@ -1,0 +1,65 @@
+# Workbench
+
+React + TypeScript frontend for the shared Workbench catalog. Visitors can browse and use existing tools anonymously. Only approved GitHub contributors can sign in and submit tools; hosting-source approval is a separate backend decision. The frontend includes login, callback, session inspection, CSRF, and logout integration. It contains no secrets, sample catalog, or approval administration UI.
+
+## Run
+
+Use Node.js 22.12+ within the Node 22 release line, or Node.js 24+. The installed Node 23 runtime passed the checks here but is outside Vitest's supported engine range.
+
+```sh
+npm install
+cp .env.example .env.local
+# Set VITE_API_BASE_URL to the public API origin.
+npm run dev
+```
+
+On Windows PowerShell with scripts disabled, use `npm.cmd`. Only the public API base URL is built into the frontend. An empty value uses the frontend origin and requires your own API reverse proxy; Cloudflare's SPA fallback does not proxy API requests.
+
+Authentication requires HTTPS frontend/API hosts under the same parent site, for example `https://workbench.example.com` and `https://api.example.com`. The backend uses a Secure, HttpOnly, SameSite=Lax session cookie. Plain HTTP Vite can exercise public browsing and mocked auth, but cannot verify production cookie/OAuth behavior. Use same-site HTTPS hosts and an HTTPS proxy for live local auth; separate IP hosts and unrelated `*.pages.dev` / `*.up.railway.app` hosts are not the authenticated configuration.
+
+```sh
+npm test
+npm run build
+npm run preview
+npm run format
+npm run format:check
+```
+
+`format` applies the checked-in Prettier configuration to TypeScript and TSX files under `src` and to `vite.config.ts`. `format:check` verifies those files without modifying them.
+
+## Deploy to Cloudflare Pages
+
+Deploy the backend first. Configure same-parent-site custom HTTPS domains for the Cloudflare frontend and Railway API. Create a Pages project from this directory, set build command `npm run build`, output directory `dist`, and `VITE_API_BASE_URL` to the public API origin. The included `_redirects` serves SPA routes including direct `/auth/callback` visits; `_headers` supplies basic response headers. Deploy no secrets to this frontend.
+
+On the backend, set `WORKBENCH_FRONTEND_ORIGIN` to the exact HTTPS frontend origin without a trailing slash. Register the GitHub OAuth app with the exact backend callback `https://api.example.com/api/workbench/v1/auth/github/callback`, and configure its client ID, client secret, and callback URL server-side. This differs from the frontend's fixed `/auth/callback` landing page. The backend owns OAuth state, PKCE, browser binding, provider exchange, and contributor checks. Operators provision approved contributors and hosting sources separately. No migrations, OAuth registration, or approval writes are performed by the frontend.
+
+Backend CORS must allow that exact frontend origin with credentials, GET/POST, and Content-Type/X-CSRF-Token headers. Expose Retry-After if clients should read it; otherwise the UI uses the documented 60-second fallback. Browsers supply Origin automatically. Catalog reads omit credentials; session inspection, creation, and logout include them. Empty backend OAuth configuration disables sign-in/submissions while retaining public reads. Verify proxy settings, cookies, CORS/preflights, approvals, and OAuth against the live backend before release.
+
+## Behavior and boundaries
+
+- Public GET `/api/workbench/v1/tools` and protected POST on that route implement the catalog. GitHub login uses top-level navigation to `/api/workbench/v1/auth/github`; the backend handles its own `/auth/github/callback`. The frontend handles the fixed `/auth/callback`, reads approved state through `/api/workbench/v1/auth/session`, and signs out through `/api/workbench/v1/auth/logout`. No policy, whitelist, or admin API is called.
+- The header shows GitHub sign-in for anonymous visitors, Add tool/account/sign-out controls for approved sessions, and a gated retry control when session status is unavailable. Session checks on startup, focus, and before opening Add tool are independent of public catalog loading. Unapproved, expired, or unavailable authentication cannot prevent anonymous tool use. An eight-hour session expires server-side; creation rechecks contributor/source approval there.
+- Current user and CSRF are held only in React memory. Creation/logout send credentials and the session-bound X-CSRF-Token; no GitHub token, session cookie value, or admin JWT is read/stored by React. GitHub numeric IDs remain strings. Fixed callback error messages never render arbitrary query text, and callback queries are removed from history. Logout accepts 204 without trying to parse JSON; ambiguous logout gates submission pending an explicit session recheck.
+- Inputs remain in the open dialog on errors, including expired/revoked contributors and source rejection. A CSRF failure rechecks the session once, requires an explicit retry, and blocks repeated failure instead of looping. Reauthentication warns before leaving the in-memory draft behind. POSTs are never replayed automatically after a timeout, session refresh, or login. Timeouts may occur after a save; an explicit retry can resolve as a duplicate.
+- Requests have a 15-second timeout. Per-operation 429 cooldowns honor Retry-After (or fall back to 60 seconds), preserve state, and prevent repeated requests. Catalog/session reads coalesce. Startup, focus, manual refresh, successful creation, and launch recheck the catalog; redundant focus refreshes within five seconds of a successful read are suppressed. Manual refresh and launch still require a fresh response, subject to cooldown. Failed refreshes retain the last in-memory catalog and block new launches and external links. Existing frames remain until a successful refresh removes the tool. A changed URL closes its active viewer and requires another explicit launch.
+- Favorites, 30 unique recents, grid/list, sorting, and launch modes use a versioned localStorage document. Invalid or unsupported state is preserved; writes stop and a visible warning announces memory-only operation. Storage events synchronize tabs with last-write-wins behavior. Missing tools retain their preferences.
+- External launch is a normal user-activated link shown after the launch refresh. No delayed popup is used. Third-party metadata renders as React text. The iframe permits scripts and original-origin storage, without forms, downloads, popups, or top navigation. Workbench must use a separate origin from tools. Switching tools or returning to the catalog can discard unsaved tool state.
+- Embedding may be blocked by the tool or browser. The visible external fallback is always available after a successful catalog check. Iframe load is never treated as proof of successful rendering. Approval covers the initial URL only; it cannot establish redirect destinations or recall external tabs.
+
+## Verification
+
+Tests cover approved/signed-out/unavailable/revoked sessions, credentialed creation and logout, CSRF refresh without replay, callback sanitation/direct navigation, string GitHub IDs, operation cooldowns, ambiguous timeouts, draft preservation, public access during auth failure, local preference isolation, and catalog refresh/revocation. URL validation tests mirror all backend fixtures from `internal/workbench/sources/testdata/url_rules.json` in `src/features/workbench/validation/url_rules.json`. Refresh that copy if the backend's canonicalization contract changes.
+
+Verification on 2026-11-10: the production build and all 101 automated tests across nine test files pass. Headless Chrome with a local mocked API verified signed-in and signed-out headers at 320, 390, 700, 701, 768, 1024, 1150, 1151, and 1440px without overflow or overlap. The mocked browser flow covered login, independent source rejection, credentialed creation, duplicates, a second anonymous browser seeing shared additions with independent preferences, contributor revocation, draft retention, logout, callback sanitation, and keyboard dismissal of the account menu.
+
+Live GitHub redirects, PKCE/state validation, actual Secure/SameSite cookie delivery, exact-origin CORS, production session expiry/revocation, real distributed limits, and database persistence are not verified by the mock tests. Verify those with configured same-site HTTPS hosts, a registered OAuth app, and real approved source/contributor rows. Cross-browser clipboard/storage and blocked embedding also remain live compatibility checks. Forms/downloads are intentionally blocked pending compatibility review. No live API credentials or production deployment were supplied or changed.
+
+## Interface changes
+
+- JSX files use readable multiline formatting. The upper-left logo and wordmark and lower-left green promotional panel have been removed.
+- TypeScript and TSX formatting uses the checked-in Prettier configuration: single quotes, an 80-column target, and one JSX attribute per line. Control-flow blocks use explicit braces and blank lines separate logical sections in API, session, validation, and preference code.
+- The sidebar and breadcrumbs have been removed. A full-width header contains YOUR WORKSPACE on the left, All tools / Favorites / Recents navigation in the middle, and Shared catalog followed by authentication/submission actions on the right. Icons, collection counts, selected states, and navigation behavior are preserved.
+- Above 1150px, equal-width outer columns center navigation within the header. Between 701px and 1150px, compact spacing centers navigation between the workspace label and actions without crowding them.
+- At 700px and below, the header uses two groups: the workspace label and centered navigation above, with Shared catalog and auth/submission actions together on the row below. A compact account menu keeps approved contributor controls readable on narrow screens.
+- The header remains available in both catalog and tool-viewer screens. Add tool opens the existing submission dialog from the header; the separate main-content action area and its spacing have been removed.
+- Main content uses the former sidebar space while retaining its 1550px maximum width. Existing colors, keyboard focus indicators, API behavior, types, and browser preferences are preserved. Obsolete sidebar and breadcrumb styles have been removed, and the stylesheet is formatted for readability.
