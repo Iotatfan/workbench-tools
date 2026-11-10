@@ -4,14 +4,12 @@ import type { LaunchMode, Tool } from '../types';
 export function ToolViewer({
   tool,
   mode,
-  onMode,
   onBack,
   onExternal,
   disabled,
 }: {
   tool: Tool;
   mode: LaunchMode;
-  onMode: (mode: LaunchMode) => void;
   onBack: () => void;
   onExternal: () => void;
   disabled: boolean;
@@ -58,23 +56,6 @@ export function ToolViewer({
         Embedded tools may appear blank or be blocked by browser privacy
         settings. Use Open externally if needed. Leaving or switching tools can
         lose unsaved work.
-      </div>
-      <div className="launch-options">
-        <span>Preferred launch:</span>
-        <button
-          className={mode === 'embedded' ? 'active' : ''}
-          disabled={disabled}
-          onClick={() => onMode('embedded')}
-        >
-          Embedded
-        </button>
-        <button
-          className={mode === 'external' ? 'active' : ''}
-          disabled={disabled}
-          onClick={() => onMode('external')}
-        >
-          External
-        </button>
       </div>
       {mode === 'embedded' ? (
         <iframe

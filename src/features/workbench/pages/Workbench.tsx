@@ -287,18 +287,6 @@ export function Workbench() {
               mode={
                 local.preferences.launchModeByToolId[active.id] ?? 'embedded'
               }
-              onMode={(mode) =>
-                preferencesStore.update((p) => ({
-                  ...p,
-                  preferences: {
-                    ...p.preferences,
-                    launchModeByToolId: {
-                      ...p.preferences.launchModeByToolId,
-                      [active.id]: mode,
-                    },
-                  },
-                }))
-              }
               onExternal={() => markRecent(active.id)}
               onBack={() => setActive(null)}
             />
