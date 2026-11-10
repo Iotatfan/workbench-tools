@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:check": "npm run build && wrangler deploy --dry-run",
     "preview": "vite preview",
     "test": "vitest run",
     "format": "prettier --write \"src/**/*.{ts,tsx}\" vite.config.ts",
@@ -27,6 +29,7 @@
     "prettier": "3.6.2",
     "typescript": "~5.9.3",
     "vite": "^7.2.0",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "wrangler": "^4.160.0"
   }
 }

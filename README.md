@@ -29,9 +29,26 @@ npm run format:check
 
 `format` applies the checked-in Prettier configuration to TypeScript and TSX files under `src` and to `vite.config.ts`. `format:check` verifies those files without modifying them.
 
-## Deploy to Cloudflare Pages
+## Deploy to Cloudflare Workers
 
-Deploy the backend first. Configure same-parent-site custom HTTPS domains for the Cloudflare frontend and Railway API. Create a Pages project from this directory, set build command `npm run build`, output directory `dist`, and `VITE_API_BASE_URL` to the public API origin. The included `_redirects` serves SPA routes including direct `/login` and `/auth/callback` visits and refreshes; `_headers` supplies basic response headers. Deploy no secrets to this frontend.
+Deploy the backend first. Configure same-parent-site custom HTTPS domains for the Cloudflare frontend and Railway API. The tracked `wrangler.jsonc` deploys this frontend as the existing `workbench-tools` Worker using static assets from `dist` and native single-page-application routing. No Worker script or application server is required. Direct `/login` and `/auth/callback` navigation/refresh serves the React application. `_headers` supplies basic response headers. Deploy no secrets to this frontend.
+
+For Workers Builds, select this frontend repository as the project root, set build command `npm run build`, deploy command `npx wrangler deploy`, and set `VITE_API_BASE_URL` to the public API origin as a **build-time** environment variable. If the connected repository contains both services, set the build root to `workbench-site`. The Wrangler name must match the existing Worker, `workbench-tools`.
+
+For local validation or deployment:
+
+```sh
+npm run deploy:check
+npm run deploy
+```
+
+`deploy:check` builds and validates the deployment locally without publishing. `deploy` publishes to Cloudflare and requires Wrangler authentication or a properly scoped deployment token. Do not put credentials in source files. The React API base URL is compiled by Vite; configuring it only as a Worker runtime variable will not change the built frontend.
+
+The old `public/_redirects` catch-all (`/* /index.html 200`) was removed because Workers rejected it with API error 100324 (infinite redirect loop). Use `assets.not_found_handling: "single-page-application"` instead, as documented by [Cloudflare](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/). Do not reintroduce that rule. A rebuild clears the obsolete file from `dist` before deployment.
+
+Fix verification on 2026-11-10: `npm run deploy:check` passed with Wrangler 4.160.0. The rebuilt output contains no `_redirects`, and a local Wrangler preview returned HTTP 200 with the React document and no redirects for `/`, `/login`, and `/auth/callback`. The existing Worker must be redeployed with these source changes; a production deployment was not performed during verification.
+
+If using **Cloudflare Pages** instead, set build command `npm run build` and output directory `dist`; Pages provides its default SPA fallback when no top-level `404.html` exists. Do not use the Workers deploy command or add the rejected catch-all rewrite to a Workers deployment.
 
 On the backend, set `WORKBENCH_FRONTEND_ORIGIN` to the exact HTTPS frontend origin without a trailing slash. Register the GitHub OAuth app with the exact backend callback `https://api.example.com/api/workbench/v1/auth/github/callback`, and configure its client ID, client secret, and callback URL server-side. This differs from the frontend's fixed `/auth/callback` landing page. The backend owns OAuth state, PKCE, browser binding, provider exchange, and contributor checks. Operators provision approved contributors and hosting sources separately. No migrations, OAuth registration, or approval writes are performed by the frontend.
 
