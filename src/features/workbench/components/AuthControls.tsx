@@ -1,5 +1,4 @@
-import { Github, Plus, UserRound } from 'lucide-react';
-import { loginUrl } from '../api/authClient';
+import { Plus, UserRound } from 'lucide-react';
 import { useCooldown } from '../hooks/useCooldown';
 import type { SessionController } from '../hooks/useSession';
 
@@ -12,45 +11,20 @@ export function CreationAction({
   onAdd: () => void;
   disabled?: boolean;
 }) {
-  const seconds = useCooldown('session');
   const createSeconds = useCooldown('create');
 
-  if (auth.status === 'signedOut') {
-    return (
-      <a
-        className="primary-button login-button"
-        href={loginUrl}
-      >
-        <Github size={16} />
-        Sign in with GitHub
-      </a>
-    );
-  }
-
-  if (auth.status === 'approved') {
-    return (
-      <button
-        className="primary-button"
-        disabled={disabled || createSeconds > 0}
-        onClick={onAdd}
-      >
-        <Plus size={17} />
-        {createSeconds ? `Retry in ${createSeconds}s` : 'Add tool'}
-      </button>
-    );
+  if (auth.status !== 'approved' || !auth.session) {
+    return null;
   }
 
   return (
     <button
-      className="secondary-button"
-      disabled={auth.status === 'checking' || seconds > 0}
-      onClick={() => void auth.refresh()}
+      className="primary-button"
+      disabled={disabled || createSeconds > 0}
+      onClick={onAdd}
     >
-      {auth.status === 'checking'
-        ? 'Checking sign-in…'
-        : seconds
-          ? `Retry in ${seconds}s`
-          : 'Retry sign-in status'}
+      <Plus size={17} />
+      {createSeconds ? `Retry in ${createSeconds}s` : 'Add tool'}
     </button>
   );
 }

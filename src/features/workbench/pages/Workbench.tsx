@@ -17,21 +17,32 @@ import { useCooldown } from '../hooks/useCooldown';
 import { useSession } from '../hooks/useSession';
 import { AuthControls, CreationAction } from '../components/AuthControls';
 import { AuthCallback } from './AuthCallback';
+import { Login } from './Login';
 import { preferencesStore, usePreferences } from '../storage/preferencesStore';
 import { AddToolDialog } from '../components/AddToolDialog';
 import { ToolCard } from '../components/ToolCard';
 import { ToolViewer } from '../components/ToolViewer';
 import type { Tool } from '../types';
 type Section = 'all' | 'favorites' | 'recent';
+type Page = 'catalog' | 'login' | 'callback';
+const currentPage = (): Page => {
+  if (window.location.pathname === '/login') return 'login';
+  if (window.location.pathname === '/auth/callback') return 'callback';
+  return 'catalog';
+};
+
 export function Workbench() {
   const auth = useSession();
   const catalogCooldown = useCooldown('catalog');
-  const [callback, setCallback] = useState(
-    window.location.pathname === '/auth/callback',
-  );
-  const finishCallback = useCallback(() => {
+  const [page, setPage] = useState(currentPage);
+  const finishAuthPage = useCallback(() => {
     window.history.replaceState(null, '', '/');
-    setCallback(false);
+    setPage('catalog');
+  }, []);
+  useEffect(() => {
+    const onPopState = () => setPage(currentPage());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
   const [tools, setTools] = useState<Tool[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -152,6 +163,7 @@ export function Workbench() {
       return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
     });
   const navigate = (next: Section) => {
+    if (page !== 'catalog') finishAuthPage();
     setSection(next);
     setActive(null);
     setCategory('All categories');
@@ -208,14 +220,6 @@ export function Workbench() {
           </div>
         </header>
         <main>
-          {auth.message && (
-            <div
-              className="notice warning"
-              role="status"
-            >
-              {auth.message}
-            </div>
-          )}
           {catalogCooldown > 0 && (
             <div
               className="notice warning"
@@ -266,10 +270,15 @@ export function Workbench() {
               </button>
             </div>
           )}
-          {callback ? (
+          {page === 'login' ? (
+            <Login
+              auth={auth}
+              onDone={finishAuthPage}
+            />
+          ) : page === 'callback' ? (
             <AuthCallback
               auth={auth}
-              onDone={finishCallback}
+              onDone={finishAuthPage}
             />
           ) : active ? (
             <ToolViewer
@@ -431,7 +440,9 @@ export function Workbench() {
                   </h3>
                   <p>
                     {!tools.length
-                      ? 'Add the first approved tool to the shared collection.'
+                      ? auth.status === 'approved'
+                        ? 'Add the first approved tool to the shared collection.'
+                        : 'No tools are available yet. Refresh the catalog to check for updates.'
                       : section === 'favorites'
                         ? 'Use the star on a tool to save it here.'
                         : 'Explore all tools or adjust your search.'}

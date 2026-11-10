@@ -80,7 +80,7 @@ it('preserves inputs and explains a rejected hosting account', async () => {
   );
   expect(props.onClose).not.toHaveBeenCalled();
 });
-it('does not submit an unauthenticated draft and warns before leaving it for GitHub', async () => {
+it('does not submit an unauthenticated draft and explains direct login without a link', async () => {
   setup({ status: 'signedOut', session: null });
   const button = screen.getByRole('button', {
     name: 'Add to catalog',
@@ -89,12 +89,9 @@ it('does not submit an unauthenticated draft and warns before leaving it for Git
   expect((button as HTMLButtonElement).disabled).toBe(true);
   fireEvent.submit(button.closest('form')!);
   expect(addTool).not.toHaveBeenCalled();
-  fireEvent.click(
-    screen.getByRole('link', { name: 'Sign in with GitHub', hidden: true }),
-  );
-  expect(
-    screen.getByRole('link', { name: 'Continue to GitHub', hidden: true }),
-  ).toBeTruthy();
+  expect(screen.queryByRole('link', { hidden: true })).toBeNull();
+  expect(screen.getByText('/login')).toBeTruthy();
+  expect(screen.getByText(/Copy your inputs first/)).toBeTruthy();
   expect((screen.getByLabelText('Tool name') as HTMLInputElement).value).toBe(
     tool.name,
   );

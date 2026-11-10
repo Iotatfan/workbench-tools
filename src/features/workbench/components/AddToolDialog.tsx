@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { X, Plus, ArrowUpRight } from 'lucide-react';
 import { addTool, ApiError } from '../api/toolsClient';
 import { validateToolInput } from '../validation/toolInput';
-import { loginUrl } from '../api/authClient';
 import { useCooldown } from '../hooks/useCooldown';
 import type { SessionController } from '../hooks/useSession';
 import type { Tool, ToolInput } from '../types';
@@ -49,7 +48,6 @@ export function AddToolDialog({
   const [error, setError] = useState('');
   const [existing, setExisting] = useState<string>();
   const [pending, setPending] = useState(false);
-  const [confirmLogin, setConfirmLogin] = useState(false);
   const [csrfBlocked, setCsrfBlocked] = useState(false);
   const recoveredCsrf = useRef(false);
   const cooldown = useCooldown('create');
@@ -206,35 +204,12 @@ export function AddToolDialog({
                   'An approved contributor session is required to submit. Your inputs remain in this tab.'}
               </p>
               {auth.status === 'signedOut' ? (
-                <>
-                  <p>
-                    Continuing to GitHub leaves this page and discards this
-                    draft. Copy your inputs first, or cancel to stay here.
-                  </p>
-                  <a
-                    className="secondary-button"
-                    href={loginUrl}
-                    onClick={(e) => {
-                      if (!confirmLogin) {
-                        e.preventDefault();
-                        setConfirmLogin(true);
-                      }
-                    }}
-                  >
-                    {confirmLogin
-                      ? 'Continue to GitHub'
-                      : 'Sign in with GitHub'}
-                  </a>
-                  {confirmLogin && (
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => setConfirmLogin(false)}
-                    >
-                      Stay with draft
-                    </button>
-                  )}
-                </>
+                <p>
+                  To sign in again, enter <code>/login</code> in the address
+                  bar. Visiting that page leaves this form and discards this
+                  draft. Copy your inputs first, or keep this form open to stay
+                  with the draft.
+                </p>
               ) : (
                 <button
                   type="button"
