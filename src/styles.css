@@ -620,6 +620,21 @@ h1 {
   overflow: hidden;
   background: var(--surface);
 }
+.app-shell:has(.viewer > iframe) {
+  display: flex;
+  min-height: 100dvh;
+}
+main:has(.viewer > iframe) {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  padding: clamp(4px, 1vw, 16px);
+}
+.viewer:has(> iframe) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
 .viewer-toolbar {
   padding: 14px;
   display: flex;
@@ -645,8 +660,8 @@ h1 {
 }
 .viewer iframe {
   width: 100%;
-  height: 65vh;
-  min-height: 350px;
+  flex: 1;
+  min-height: max(350px, 65svh);
   display: block;
   border: 0;
   background: var(--canvas);
@@ -733,6 +748,13 @@ h1 {
   }
   .list .favorite {
     padding: 3px;
+  }
+  .viewer:has(> iframe) .viewer-toolbar {
+    padding: 8px;
+    gap: 8px;
+  }
+  .viewer-note {
+    padding-block: 6px;
   }
   .viewer-toolbar .secondary-button {
     font-size: 10px;
@@ -902,6 +924,10 @@ h1 {
     align-items: stretch;
     gap: 16px;
     padding: 18px 20px;
+  }
+  .app-shell:has(.viewer > iframe) .header-content {
+    gap: 4px;
+    padding-block: 4px;
   }
   .header-nav {
     width: 100%;
