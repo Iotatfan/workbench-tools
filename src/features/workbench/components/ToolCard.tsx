@@ -50,21 +50,16 @@ export function ToolCard({
             onClick={onOpen}
           >
             {tool.name}
+            <ArrowUpRight
+              size={15}
+              aria-hidden="true"
+            />
           </button>
         </h3>
-        <p>
-          {tool.description || 'A useful addition to your everyday toolkit.'}
-        </p>
+        {tool.description && <p>{tool.description}</p>}
       </div>
       <div className="card-bottom">
         <span title={`Hosted by ${tool.githubLogin}`}>@{tool.githubLogin}</span>
-        <button
-          className="text-button"
-          disabled={disabled}
-          onClick={onOpen}
-        >
-          Open tool <ArrowUpRight size={15} />
-        </button>
       </div>
     </article>
   );

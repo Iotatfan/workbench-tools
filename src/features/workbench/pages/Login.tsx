@@ -27,9 +27,9 @@ export function Login({
       <h1 id="login-title">Contributor sign-in</h1>
       <p role="status">
         {auth.status === 'checking'
-          ? 'Checking your contributor session…'
+          ? 'Checking sign-in…'
           : auth.message ||
-            'Only approved GitHub contributors can sign in to add tools. Existing tools are available to everyone.'}
+            'Sign-in is available to approved GitHub contributors.'}
       </p>
       <div className="callback-actions">
         <button
@@ -43,7 +43,7 @@ export function Login({
             className="primary-button"
             disabled
           >
-            Checking sign-in…
+            Sign in with GitHub
           </button>
         ) : (
           auth.status !== 'approved' && (

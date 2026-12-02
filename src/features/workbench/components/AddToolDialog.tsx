@@ -1,4 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/react/dialog';
+import { Input } from '@ui-sdk/react/input';
+import { Textarea } from '@ui-sdk/react/textarea';
 import { X, Plus, ArrowUpRight } from 'lucide-react';
 import { addTool, ApiError } from '../api/toolsClient';
 import { validateToolInput } from '../validation/toolInput';
@@ -24,18 +34,19 @@ const messages: Record<string, string> = {
 };
 export function AddToolDialog({
   auth,
+  returnFocus,
   onClose,
   onAdded,
   onDuplicate,
   onView,
 }: {
   auth: SessionController;
+  returnFocus?: () => HTMLElement | null;
   onClose: () => void;
   onAdded: (tool: Tool) => void;
   onDuplicate: () => Promise<Tool[] | null>;
   onView: (id: string) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [input, setInput] = useState<ToolInput>({
     name: '',
     description: '',
@@ -53,9 +64,6 @@ export function AddToolDialog({
   const cooldown = useCooldown('create');
   const sessionCooldown = useCooldown('session');
   const submitting = useRef(false);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (
@@ -105,180 +113,180 @@ export function AddToolDialog({
     }
   }
   return (
-    <dialog
-      ref={dialog}
-      onCancel={(e) => {
-        if (pending) e.preventDefault();
-        else onClose();
+    <Dialog
+      defaultOpen
+      dismissible={!pending}
+      closeOnOutsidePress={false}
+      onOpenChange={(open, details) => {
+        if (!open && submitting.current) details.cancel();
       }}
-      aria-labelledby="add-title"
+      onOpenChangeComplete={(open) => {
+        if (!open) onClose();
+      }}
     >
-      <div className="dialog-heading">
-        <div>
-          <span className="eyebrow">GROW THE COLLECTION</span>
-          <h2 id="add-title">A useful tool belongs here.</h2>
-        </div>
-        <button
-          className="icon-button"
-          aria-label="Close dialog"
-          disabled={pending}
-          onClick={onClose}
-        >
-          <X size={20} />
-        </button>
-      </div>
-      <p className="muted">
-        Add to the shared catalog. Once accepted, this tool is visible to
-        everyone. Only approved GitHub contributors can add tools. The hosting
-        source must be approved separately.
-      </p>
-      <form
-        onSubmit={submit}
-        noValidate
+      <DialogBackdrop className="add-tool-backdrop" />
+      <DialogContent
+        className="add-tool-dialog"
+        initialFocus="#close-add-tool"
+        finalFocus={returnFocus}
       >
-        {(['url', 'name', 'category', 'description'] as const).map((key) => (
-          <label
-            className="field"
-            key={key}
-            htmlFor={`add-${key}`}
+        <div className="dialog-heading">
+          <DialogTitle>Add tool</DialogTitle>
+          <DialogClose
+            id="close-add-tool"
+            className="icon-button"
+            aria-label="Close dialog"
+            disabled={pending}
           >
-            {
+            <X size={20} />
+          </DialogClose>
+        </div>
+        <DialogDescription className="muted">
+          Use an HTTPS GitHub Pages URL from an approved host.
+        </DialogDescription>
+        <form
+          onSubmit={submit}
+          noValidate
+        >
+          {(['url', 'name', 'category', 'description'] as const).map((key) => (
+            <label
+              className="field"
+              key={key}
+              htmlFor={`add-${key}`}
+            >
               {
-                url: 'Deployed tool URL',
-                name: 'Tool name',
-                category: 'Category',
-                description: 'Description',
-              }[key]
-            }{' '}
-            {key === 'description' && <span className="muted">(optional)</span>}
-            {key === 'description' ? (
-              <textarea
-                id={`add-${key}`}
-                rows={3}
-                value={input[key]}
-                aria-invalid={!!fields[key]}
-                aria-describedby={fields[key] ? `error-${key}` : undefined}
-                onChange={(e) => setInput({ ...input, [key]: e.target.value })}
-              />
-            ) : (
-              <input
-                id={`add-${key}`}
-                type={key === 'url' ? 'url' : 'text'}
-                required
-                value={input[key]}
-                placeholder={
-                  key === 'url'
-                    ? 'https://account.github.io/tool/'
-                    : key === 'category'
-                      ? 'e.g. Developer'
-                      : 'e.g. JSON Formatter'
-                }
-                aria-invalid={!!fields[key]}
-                aria-describedby={fields[key] ? `error-${key}` : undefined}
-                onChange={(e) => setInput({ ...input, [key]: e.target.value })}
-              />
-            )}
-            {fields[key] && (
-              <span
-                className="field-error"
-                id={`error-${key}`}
-              >
-                {fields[key]}
-              </span>
-            )}
-          </label>
-        ))}
-        <p className="form-note">
-          Only deployed HTTPS GitHub Pages URLs are supported. The server checks
-          whether the hosting account is approved. Adding a URL does not deploy
-          its code.
-        </p>
-        {auth.status !== 'approved' && (
-          <div
-            className="notice warning"
-            role="status"
-          >
-            <div>
-              <p>
-                {auth.message ||
-                  'An approved contributor session is required to submit. Your inputs remain in this tab.'}
-              </p>
-              {auth.status === 'signedOut' ? (
-                <p>
-                  To sign in again, enter <code>/login</code> in the address
-                  bar. Visiting that page leaves this form and discards this
-                  draft. Copy your inputs first, or keep this form open to stay
-                  with the draft.
-                </p>
+                {
+                  url: 'Deployed tool URL',
+                  name: 'Tool name',
+                  category: 'Category',
+                  description: 'Description',
+                }[key]
+              }{' '}
+              {key === 'description' && (
+                <span className="muted">(optional)</span>
+              )}
+              {key === 'description' ? (
+                <Textarea
+                  id={`add-${key}`}
+                  rows={3}
+                  value={input[key]}
+                  aria-invalid={!!fields[key]}
+                  aria-describedby={fields[key] ? `error-${key}` : undefined}
+                  onValueChange={(value) =>
+                    setInput((current) => ({ ...current, [key]: value }))
+                  }
+                />
               ) : (
+                <Input
+                  id={`add-${key}`}
+                  type={key === 'url' ? 'url' : 'text'}
+                  required
+                  value={input[key]}
+                  placeholder={
+                    key === 'url'
+                      ? 'https://account.github.io/tool/'
+                      : undefined
+                  }
+                  aria-invalid={!!fields[key]}
+                  aria-describedby={fields[key] ? `error-${key}` : undefined}
+                  onValueChange={(value) =>
+                    setInput((current) => ({ ...current, [key]: value }))
+                  }
+                />
+              )}
+              {fields[key] && (
+                <span
+                  className="field-error"
+                  id={`error-${key}`}
+                >
+                  {fields[key]}
+                </span>
+              )}
+            </label>
+          ))}
+          {auth.status !== 'approved' && (
+            <div
+              className="notice warning"
+              role="status"
+            >
+              <div>
+                <p>
+                  {auth.message ||
+                    'An approved contributor session is required.'}
+                </p>
+                {auth.status === 'signedOut' ? (
+                  <p>
+                    Copy your inputs before opening <code>/login</code> to sign
+                    in again.
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={auth.status === 'checking' || sessionCooldown > 0}
+                    onClick={() => void auth.refresh()}
+                  >
+                    {auth.status === 'checking'
+                      ? 'Checking session…'
+                      : sessionCooldown
+                        ? `Retry in ${sessionCooldown}s`
+                        : 'Recheck session'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {cooldown > 0 && (
+            <p
+              className="form-note"
+              role="status"
+            >
+              Submission rate limit reached. Retry in {cooldown}s.
+            </p>
+          )}
+          {error && (
+            <div
+              className="notice error"
+              role="alert"
+            >
+              {error}
+              {existing && (
                 <button
                   type="button"
-                  className="secondary-button"
-                  disabled={auth.status === 'checking' || sessionCooldown > 0}
-                  onClick={() => void auth.refresh()}
+                  className="text-button"
+                  onClick={() => {
+                    onClose();
+                    onView(existing);
+                  }}
                 >
-                  {auth.status === 'checking'
-                    ? 'Checking session…'
-                    : sessionCooldown
-                      ? `Retry in ${sessionCooldown}s`
-                      : 'Recheck session'}
+                  View existing tool <ArrowUpRight size={14} />
                 </button>
               )}
             </div>
+          )}
+          <div className="dialog-footer">
+            <DialogClose
+              className="secondary-button"
+              disabled={pending}
+            >
+              Cancel
+            </DialogClose>
+            <button
+              className="primary-button"
+              disabled={
+                pending ||
+                auth.status !== 'approved' ||
+                !auth.session ||
+                cooldown > 0 ||
+                csrfBlocked
+              }
+            >
+              <Plus size={16} />
+              {pending ? 'Adding…' : 'Add to catalog'}
+            </button>
           </div>
-        )}
-        {cooldown > 0 && (
-          <p
-            className="form-note"
-            role="status"
-          >
-            Submission rate limit reached. Retry in {cooldown}s.
-          </p>
-        )}
-        {error && (
-          <div
-            className="notice error"
-            role="alert"
-          >
-            {error}
-            {existing && (
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => {
-                  onClose();
-                  onView(existing);
-                }}
-              >
-                View existing tool <ArrowUpRight size={14} />
-              </button>
-            )}
-          </div>
-        )}
-        <div className="dialog-footer">
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={pending}
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          <button
-            className="primary-button"
-            disabled={
-              pending ||
-              auth.status !== 'approved' ||
-              !auth.session ||
-              cooldown > 0 ||
-              csrfBlocked
-            }
-          >
-            <Plus size={16} />
-            {pending ? 'Adding…' : 'Add to catalog'}
-          </button>
-        </div>
-      </form>
-    </dialog>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -4,12 +4,9 @@ import type { SessionController } from '../hooks/useSession';
 import { useCooldown } from '../hooks/useCooldown';
 
 const messages: Record<string, string> = {
-  oauth_failed:
-    'GitHub sign-in did not complete. You can try again or use existing tools without signing in.',
-  contributor_not_whitelisted:
-    'This GitHub contributor is not approved. Existing tools are available without signing in.',
-  service_unavailable:
-    'GitHub sign-in is temporarily unavailable. Existing tools remain available.',
+  oauth_failed: 'GitHub sign-in failed.',
+  contributor_not_whitelisted: 'This GitHub contributor is not approved.',
+  service_unavailable: 'GitHub sign-in is temporarily unavailable.',
 };
 
 export function AuthCallback({
@@ -37,17 +34,13 @@ export function AuthCallback({
       className="empty-state auth-callback"
       aria-labelledby="callback-title"
     >
-      <h1 id="callback-title">
-        {!callbackError && auth.status === 'checking'
-          ? 'Confirming your sign-in…'
-          : 'GitHub sign-in'}
-      </h1>
+      <h1 id="callback-title">GitHub sign-in</h1>
       <p role="status">
         {callbackError ||
           auth.message ||
           (auth.status === 'checking'
-            ? 'Checking your approved contributor session.'
-            : 'No approved session could be confirmed. Sign in again, or continue using the catalog.')}
+            ? 'Checking sign-in…'
+            : 'No approved session found.')}
       </p>
       <div className="callback-actions">
         <button

@@ -26,7 +26,7 @@ export function ToolViewer({
           onClick={onBack}
         >
           <ArrowLeft size={16} />
-          Back to tools
+          Back
         </button>
         <div className="viewer-title">
           <strong>{tool.name}</strong>
@@ -48,31 +48,27 @@ export function ToolViewer({
             rel="noopener noreferrer"
             onClick={onExternal}
           >
-            Open externally <ExternalLink size={15} />
+            Open in new tab <ExternalLink size={15} />
           </a>
         )}
       </div>
-      <div className="viewer-note">
-        Embedded tools may appear blank or be blocked by browser privacy
-        settings. Use Open externally if needed. Leaving or switching tools can
-        lose unsaved work.
-      </div>
       {mode === 'embedded' ? (
-        <iframe
-          key={`${tool.id}:${tool.url}:${revision}`}
-          src={tool.url}
-          title={`${tool.name} — embedded tool`}
-          sandbox="allow-scripts allow-same-origin"
-          referrerPolicy="no-referrer"
-        />
+        <>
+          <div className="viewer-note">
+            Save your work before leaving this tool.
+          </div>
+          <iframe
+            key={`${tool.id}:${tool.url}:${revision}`}
+            src={tool.url}
+            title={`${tool.name} — embedded tool`}
+            sandbox="allow-scripts allow-same-origin"
+            referrerPolicy="no-referrer"
+          />
+        </>
       ) : (
         <div className="external-state">
           <ExternalLink size={32} />
-          <h2>Ready in a new tab.</h2>
-          <p>Use Open externally above to launch {tool.name}.</p>
-          <p className="muted">
-            Your tool’s inputs and outputs stay with its website.
-          </p>
+          <h2>Open this tool in a new tab</h2>
         </div>
       )}
     </section>

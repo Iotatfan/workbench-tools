@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Workbench } from './Workbench';
 import { getTools } from '../api/toolsClient';
 import { getSession, logout } from '../api/authClient';
@@ -47,6 +48,11 @@ beforeEach(() => {
   rateLimits.clear();
   preferencesStore.update(() => defaults());
 });
+// jsdom does not implement Web Animations or layout scrolling.
+Object.defineProperties(HTMLElement.prototype, {
+  getAnimations: { configurable: true, value: () => [] },
+  scrollIntoView: { configurable: true, value: () => {} },
+});
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');
@@ -54,23 +60,64 @@ afterEach(() => {
 it('distinguishes empty catalog and failed startup', async () => {
   vi.mocked(getTools).mockResolvedValueOnce([]);
   const view = render(<Workbench />);
-  await screen.findByText('A fresh workbench.');
+  await screen.findByRole('heading', { name: 'No tools yet' });
   view.unmount();
   vi.mocked(getTools).mockRejectedValueOnce(new Error('Offline'));
   render(<Workbench />);
-  await screen.findByText('The catalog could not be loaded.');
+  await screen.findByRole('heading', { name: 'Catalog unavailable' });
   expect(screen.getByRole('alert').textContent).toContain('Offline');
 });
 it('searches locally and renders metadata as plain text', async () => {
+  const user = userEvent.setup();
   vi.mocked(getTools).mockResolvedValue([tool]);
   render(<Workbench />);
   await screen.findByRole('button', { name: 'JSON Formatter' });
   expect(screen.getByText(tool.description).querySelector('script')).toBeNull();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search tools' }), {
-    target: { value: 'no-match' },
-  });
+  const search = screen.getByRole('textbox', { name: 'Search tools' });
+  expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+  await user.type(search, 'no-match');
   expect(screen.getByText('No tools match these filters.')).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(screen.getByRole('button', { name: 'JSON Formatter' })).toBeTruthy();
+  expect(document.activeElement).toBe(search);
+  expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+
+  await user.type(search, 'no-match');
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('button', { name: 'JSON Formatter' })).toBeTruthy();
   expect(getTools).toHaveBeenCalledTimes(1);
+});
+it('filters by category and persists sort and layout through keyboard controls', async () => {
+  const user = userEvent.setup();
+  vi.mocked(getTools).mockResolvedValue([
+    tool,
+    { ...tool, id: 'two', name: 'Image Resizer', category: 'Image' },
+  ]);
+  render(<Workbench />);
+  await screen.findByRole('button', { name: 'JSON Formatter' });
+
+  const category = screen.getByRole('combobox', { name: 'Filter category' });
+  expect(category.textContent).toBe('All categories');
+  await user.click(category);
+  await user.click(await screen.findByRole('option', { name: 'Image' }));
+  expect(screen.getByRole('button', { name: 'Image Resizer' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'JSON Formatter' })).toBeNull();
+
+  const sort = screen.getByRole('combobox', { name: 'Sort tools' });
+  sort.focus();
+  await user.keyboard('{Enter}{End}{Enter}');
+  expect(sort.textContent).toBe('Recently opened');
+
+  screen.getByRole('radio', { name: 'grid view' }).focus();
+  await user.keyboard('{ArrowRight}');
+  expect(
+    screen.getByRole('radio', { name: 'list view', checked: true }),
+  ).toBeTruthy();
+  expect(preferencesStore.getSnapshot().value.preferences).toMatchObject({
+    sort: 'recent',
+    view: 'list',
+  });
 });
 it('launches only the freshly returned URL and unmounts revoked tools', async () => {
   vi.mocked(getTools)
@@ -135,21 +182,20 @@ it('keeps public tool use available when authentication is unavailable', async (
 it('hides login and creation prompts for anonymous visitors, including the empty catalog', async () => {
   vi.mocked(getTools).mockResolvedValue([]);
   render(<Workbench />);
-  await screen.findByText('A fresh workbench.');
+  await screen.findByRole('heading', { name: 'No tools yet' });
   expect(
     screen.queryByRole('link', { name: 'Sign in with GitHub' }),
   ).toBeNull();
   expect(document.querySelector('a[href="/login"]')).toBeNull();
   expect(
-    screen.queryByText('Add the first approved tool to the shared collection.'),
-  ).toBeNull();
-  expect(screen.getByText('Shared catalog')).toBeTruthy();
+    screen.getByRole('navigation', { name: 'Tool collections' }),
+  ).toBeTruthy();
   expect(
     screen.queryByRole('button', { name: /Add tool|Add to catalog/ }),
   ).toBeNull();
 });
 it('rechecks approval before opening the add dialog and preserves preferences through logout', async () => {
-  HTMLDialogElement.prototype.showModal = vi.fn();
+  const user = userEvent.setup();
   const session = {
     user: {
       id: 'contributor',
@@ -163,13 +209,19 @@ it('rechecks approval before opening the add dialog and preserves preferences th
   preferencesStore.update((p) => ({ ...p, favoriteIds: ['one'] }));
   render(<Workbench />);
   const header = screen.getByRole('banner');
-  fireEvent.click(
-    await within(header).findByRole('button', { name: 'Add tool' }),
+  const add = await within(header).findByRole('button', { name: 'Add tool' });
+  await user.click(add);
+  await screen.findByRole('dialog', { name: 'Add tool' });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Close dialog' }),
+    ),
   );
-  await screen.findByText('A useful tool belongs here.');
   expect(getSession).toHaveBeenCalledTimes(2);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Close dialog', hidden: true }),
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.activeElement).toBe(
+    within(header).getByRole('button', { name: 'Add tool' }),
   );
   fireEvent.click(within(header).getByLabelText('Account: alice'));
   fireEvent.click(within(header).getByRole('button', { name: 'Sign out' }));
@@ -212,7 +264,7 @@ it('prevents opening a dialog if the contributor was revoked after initial load'
   expect(
     screen.queryByText(/This GitHub contributor is not approved/),
   ).toBeNull();
-  expect(screen.queryByText('A useful tool belongs here.')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByRole('button', { name: 'JSON Formatter' })).toBeTruthy();
 });
 

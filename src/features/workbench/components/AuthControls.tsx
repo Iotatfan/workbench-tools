@@ -5,10 +5,12 @@ import type { SessionController } from '../hooks/useSession';
 export function CreationAction({
   auth,
   onAdd,
+  id,
   disabled = false,
 }: {
   auth: SessionController;
   onAdd: () => void;
+  id?: string;
   disabled?: boolean;
 }) {
   const createSeconds = useCooldown('create');
@@ -19,6 +21,7 @@ export function CreationAction({
 
   return (
     <button
+      id={id}
       className="primary-button"
       disabled={disabled || createSeconds > 0}
       onClick={onAdd}
@@ -45,6 +48,7 @@ export function AuthControls({
       <CreationAction
         auth={auth}
         onAdd={onAdd}
+        id="add-tool-header"
       />
       {auth.status === 'approved' && auth.session && (
         <details

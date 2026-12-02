@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { AddToolDialog } from './AddToolDialog';
 import { addTool, ApiError } from '../api/toolsClient';
 import type { SessionController } from '../hooks/useSession';
@@ -23,11 +24,11 @@ const tool = {
   createdAt: '2026-11-09T03:00:00Z',
 };
 beforeEach(() => {
-  HTMLDialogElement.prototype.showModal = vi.fn();
   vi.mocked(addTool).mockReset();
 });
 afterEach(cleanup);
-function setup(overrides: Partial<SessionController> = {}) {
+async function setup(overrides: Partial<SessionController> = {}) {
+  const user = userEvent.setup();
   const props = {
     auth: {
       status: 'approved',
@@ -51,22 +52,16 @@ function setup(overrides: Partial<SessionController> = {}) {
     onView: vi.fn(),
   };
   render(<AddToolDialog {...props} />);
-  fireEvent.change(screen.getByLabelText('Deployed tool URL'), {
-    target: { value: tool.url },
-  });
-  fireEvent.change(screen.getByLabelText('Tool name'), {
-    target: { value: tool.name },
-  });
-  fireEvent.change(screen.getByLabelText('Category'), {
-    target: { value: tool.category },
-  });
-  return props;
+  await user.type(screen.getByLabelText('Deployed tool URL'), tool.url);
+  await user.type(screen.getByLabelText('Tool name'), tool.name);
+  await user.type(screen.getByLabelText('Category'), tool.category);
+  return { ...props, user };
 }
 it('preserves inputs and explains a rejected hosting account', async () => {
   vi.mocked(addTool).mockRejectedValue(
     new ApiError('source_not_whitelisted', 'Rejected'),
   );
-  const props = setup();
+  const props = await setup();
   fireEvent.click(
     screen.getByRole('button', { name: 'Add to catalog', hidden: true }),
   );
@@ -81,7 +76,7 @@ it('preserves inputs and explains a rejected hosting account', async () => {
   expect(props.onClose).not.toHaveBeenCalled();
 });
 it('does not submit an unauthenticated draft and explains direct login without a link', async () => {
-  setup({ status: 'signedOut', session: null });
+  await setup({ status: 'signedOut', session: null });
   const button = screen.getByRole('button', {
     name: 'Add to catalog',
     hidden: true,
@@ -91,7 +86,7 @@ it('does not submit an unauthenticated draft and explains direct login without a
   expect(addTool).not.toHaveBeenCalled();
   expect(screen.queryByRole('link', { hidden: true })).toBeNull();
   expect(screen.getByText('/login')).toBeTruthy();
-  expect(screen.getByText(/Copy your inputs first/)).toBeTruthy();
+  expect(screen.getByText(/Copy your inputs before opening/)).toBeTruthy();
   expect((screen.getByLabelText('Tool name') as HTMLInputElement).value).toBe(
     tool.name,
   );
@@ -100,7 +95,7 @@ it('rechecks CSRF once and requires an explicit retry without losing the draft',
   vi.mocked(addTool).mockRejectedValue(
     new ApiError('invalid_csrf', 'CSRF', undefined, undefined, 403),
   );
-  const props = setup();
+  const props = await setup();
   const submit = screen.getByRole('button', {
     name: 'Add to catalog',
     hidden: true,
@@ -127,7 +122,7 @@ it('refreshes duplicates and offers the existing record without overwriting it',
   vi.mocked(addTool).mockRejectedValue(
     new ApiError('tool_already_exists', 'Duplicate', tool.id),
   );
-  const props = setup();
+  const props = await setup();
   fireEvent.click(
     screen.getByRole('button', { name: 'Add to catalog', hidden: true }),
   );
@@ -147,7 +142,7 @@ it('prevents repeated submissions while pending', async () => {
       resolve = r;
     }),
   );
-  const props = setup();
+  const props = await setup();
   const button = screen.getByRole('button', {
     name: 'Add to catalog',
     hidden: true,
@@ -156,6 +151,9 @@ it('prevents repeated submissions while pending', async () => {
   fireEvent.click(button);
   expect(addTool).toHaveBeenCalledOnce();
   expect((button as HTMLButtonElement).disabled).toBe(true);
+  await props.user.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(props.onClose).not.toHaveBeenCalled();
   resolve(tool);
   await waitFor(() => expect(props.onAdded).toHaveBeenCalledWith(tool));
 });

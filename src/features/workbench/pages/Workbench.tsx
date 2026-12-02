@@ -1,4 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Input, InputClear, InputGroup } from '@ui-sdk/react/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@ui-sdk/react/segmented-control';
 import {
   Check,
   ChevronDown,
@@ -22,9 +34,61 @@ import { preferencesStore, usePreferences } from '../storage/preferencesStore';
 import { AddToolDialog } from '../components/AddToolDialog';
 import { ToolCard } from '../components/ToolCard';
 import { ToolViewer } from '../components/ToolViewer';
-import type { Tool } from '../types';
+import type { LocalPreferences, Tool } from '../types';
 type Section = 'all' | 'favorites' | 'recent';
 type Page = 'catalog' | 'login' | 'callback';
+type CatalogPreferences = LocalPreferences['preferences'];
+const sortOptions: { value: CatalogPreferences['sort']; label: string }[] = [
+  { value: 'name', label: 'Name: A–Z' },
+  { value: 'recent', label: 'Recently opened' },
+];
+
+function CatalogSelect<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <Select
+      items={options}
+      value={value}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+    >
+      <SelectTrigger
+        className="catalog-select"
+        aria-label={label}
+      >
+        <SelectValue />
+        <ChevronDown
+          size={14}
+          aria-hidden="true"
+        />
+      </SelectTrigger>
+      <SelectContent
+        className="catalog-select-menu"
+        align="start"
+        sideOffset={4}
+      >
+        {options.map((option) => (
+          <SelectItem
+            key={option.value}
+            value={option.value}
+          >
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 const currentPage = (): Page => {
   if (window.location.pathname === '/login') return 'login';
   if (window.location.pathname === '/auth/callback') return 'callback';
@@ -50,8 +114,8 @@ export function Workbench() {
   const [error, setError] = useState('');
   const [section, setSection] = useState<Section>('all');
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('All categories');
-  const [adding, setAdding] = useState(false);
+  const [category, setCategory] = useState('');
+  const [addSource, setAddSource] = useState<'header' | 'empty' | null>(null);
   const [active, setActive] = useState<Tool | null>(null);
   const [notice, setNotice] = useState('');
   const [launchPending, setLaunchPending] = useState(false);
@@ -65,6 +129,9 @@ export function Workbench() {
       .then((list) => {
         lastSuccessfulRead.current = Date.now();
         setTools(list);
+        setCategory((current) =>
+          list.some((tool) => tool.category === current) ? current : '',
+        );
         setLoaded(true);
         setError('');
         setActive((current) => {
@@ -102,14 +169,14 @@ export function Workbench() {
     window.addEventListener('focus', focus);
     return () => window.removeEventListener('focus', focus);
   }, [refresh]);
-  async function openAdd() {
+  async function openAdd(source: 'header' | 'empty') {
     if (auth.status !== 'approved') return;
     const session = await auth.refresh();
-    if (session) setAdding(true);
+    if (session) setAddSource(source);
   }
   async function signOut() {
     const confirmed = await auth.signOut();
-    if (confirmed) setAdding(false);
+    if (confirmed) setAddSource(null);
   }
   const markRecent = (id: string) =>
     preferencesStore.update((p) => ({
@@ -139,15 +206,18 @@ export function Workbench() {
   const recents = tools.filter((t) =>
     local.recent.some((r) => r.toolId === t.id),
   );
-  const categories = [...new Set(tools.map((t) => t.category))].sort((a, b) =>
-    a.localeCompare(b),
-  );
+  const categoryOptions = [
+    { value: '', label: 'All categories' },
+    ...[...new Set(tools.map((tool) => tool.category))]
+      .sort((a, b) => a.localeCompare(b))
+      .map((category) => ({ value: category, label: category })),
+  ];
   const visible = (
     section === 'favorites' ? favorites : section === 'recent' ? recents : tools
   )
     .filter(
       (t) =>
-        (category === 'All categories' || t.category === category) &&
+        (!category || t.category === category) &&
         `${t.name} ${t.description} ${t.category} ${t.githubLogin}`
           .toLocaleLowerCase()
           .includes(query.toLocaleLowerCase()),
@@ -166,7 +236,7 @@ export function Workbench() {
     if (page !== 'catalog') finishAuthPage();
     setSection(next);
     setActive(null);
-    setCategory('All categories');
+    setCategory('');
     setQuery('');
   };
   const title =
@@ -180,40 +250,33 @@ export function Workbench() {
       <div className="main-shell">
         <header className="topbar">
           <div className="header-content">
-            <div className="header-navigation">
-              <span className="workspace-label">YOUR WORKSPACE</span>
-              <nav
-                className="header-nav"
-                aria-label="Tool collections"
-              >
-                {(
-                  [
-                    ['all', LayoutGrid, 'All tools', tools.length],
-                    ['favorites', Star, 'Favorites', favorites.length],
-                    ['recent', Clock3, 'Recents', recents.length],
-                  ] as const
-                ).map(([key, Icon, label, count]) => (
-                  <button
-                    key={key}
-                    className={`nav-item ${section === key ? 'active' : ''}`}
-                    aria-current={section === key ? 'page' : undefined}
-                    onClick={() => navigate(key)}
-                  >
-                    <Icon size={18} />
-                    {label}
-                    <span>{count}</span>
-                  </button>
-                ))}
-              </nav>
-            </div>
+            <nav
+              className="header-nav"
+              aria-label="Tool collections"
+            >
+              {(
+                [
+                  ['all', LayoutGrid, 'All tools', tools.length],
+                  ['favorites', Star, 'Favorites', favorites.length],
+                  ['recent', Clock3, 'Recents', recents.length],
+                ] as const
+              ).map(([key, Icon, label, count]) => (
+                <button
+                  key={key}
+                  className={`nav-item ${section === key ? 'active' : ''}`}
+                  aria-current={section === key ? 'page' : undefined}
+                  onClick={() => navigate(key)}
+                >
+                  <Icon size={18} />
+                  {label}
+                  <span>{count}</span>
+                </button>
+              ))}
+            </nav>
             <div className="header-actions">
-              <span className="shared-label">
-                <span className="status-dot" />
-                Shared catalog
-              </span>
               <AuthControls
                 auth={auth}
-                onAdd={() => void openAdd()}
+                onAdd={() => void openAdd('header')}
                 onSignOut={() => void signOut()}
               />
             </div>
@@ -225,8 +288,7 @@ export function Workbench() {
               className="notice warning"
               role="status"
             >
-              Catalog requests are paused. Retry in {catalogCooldown}s. New
-              launches require a successful fresh catalog check.
+              Catalog paused. Retry in {catalogCooldown}s to open tools.
             </div>
           )}
           {warning && (
@@ -242,9 +304,7 @@ export function Workbench() {
               className="notice error"
               role="alert"
             >
-              {error}{' '}
-              {loaded &&
-                'Showing the last successful catalog. New launches are paused until refresh succeeds.'}
+              {error} {loaded && 'Refresh the catalog to open tools.'}
               <button
                 className="text-button"
                 disabled={busy || catalogCooldown > 0}
@@ -293,18 +353,7 @@ export function Workbench() {
           ) : (
             <>
               <section className="collection-heading">
-                <div>
-                  <h2>
-                    {title}
-                    <span className="count-badge">
-                      {section === 'favorites'
-                        ? favorites.length
-                        : section === 'recent'
-                          ? recents.length
-                          : tools.length}
-                    </span>
-                  </h2>
-                </div>
+                <h1>{title}</h1>
                 <button
                   className="refresh-button"
                   disabled={busy || catalogCooldown > 0}
@@ -318,59 +367,55 @@ export function Workbench() {
                 </button>
               </section>
               <div className="filter-bar">
-                <label className="search-box">
-                  <Search size={18} />
-                  <input
-                    aria-label="Search tools"
-                    placeholder="Search your toolkit…"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                <InputGroup className="search-box">
+                  <Search
+                    size={18}
+                    aria-hidden="true"
                   />
-                  {query && (
-                    <button
-                      className="icon-button"
-                      aria-label="Clear search"
-                      onClick={() => setQuery('')}
-                    >
-                      <X size={15} />
-                    </button>
-                  )}
-                </label>
-                <div className="select-wrap">
-                  <select
-                    aria-label="Filter category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                  <Input
+                    aria-label="Search tools"
+                    placeholder="Search tools"
+                    value={query}
+                    onValueChange={setQuery}
+                  />
+                  <InputClear
+                    className="icon-button"
+                    aria-label="Clear search"
                   >
-                    <option>All categories</option>
-                    {categories.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} />
-                </div>
-                <div className="select-wrap">
-                  <select
-                    aria-label="Sort tools"
-                    value={local.preferences.sort}
-                    onChange={(e) =>
-                      preferencesStore.update((p) => ({
-                        ...p,
-                        preferences: {
-                          ...p.preferences,
-                          sort: e.target.value as 'name' | 'recent',
-                        },
-                      }))
-                    }
-                  >
-                    <option value="name">Name: A–Z</option>
-                    <option value="recent">Recently opened</option>
-                  </select>
-                  <ChevronDown size={14} />
-                </div>
-                <div
+                    <X
+                      size={15}
+                      aria-hidden="true"
+                    />
+                  </InputClear>
+                </InputGroup>
+                <CatalogSelect
+                  label="Filter category"
+                  options={categoryOptions}
+                  value={category}
+                  onChange={setCategory}
+                />
+                <CatalogSelect
+                  label="Sort tools"
+                  options={sortOptions}
+                  value={local.preferences.sort}
+                  onChange={(sort) =>
+                    preferencesStore.update((p) => ({
+                      ...p,
+                      preferences: { ...p.preferences, sort },
+                    }))
+                  }
+                />
+                <SegmentedControl<CatalogPreferences['view']>
                   className="view-toggle"
                   aria-label="Catalog view"
+                  value={local.preferences.view}
+                  onValueChange={(view) => {
+                    if (!view) return;
+                    preferencesStore.update((p) => ({
+                      ...p,
+                      preferences: { ...p.preferences, view },
+                    }));
+                  }}
                 >
                   {(
                     [
@@ -378,24 +423,18 @@ export function Workbench() {
                       ['list', List],
                     ] as const
                   ).map(([view, Icon]) => (
-                    <button
+                    <SegmentedControlItem
                       key={view}
                       aria-label={`${view} view`}
-                      aria-pressed={local.preferences.view === view}
-                      className={
-                        local.preferences.view === view ? 'active' : ''
-                      }
-                      onClick={() =>
-                        preferencesStore.update((p) => ({
-                          ...p,
-                          preferences: { ...p.preferences, view },
-                        }))
-                      }
+                      value={view}
                     >
-                      <Icon size={17} />
-                    </button>
+                      <Icon
+                        size={17}
+                        aria-hidden="true"
+                      />
+                    </SegmentedControlItem>
                   ))}
-                </div>
+                </SegmentedControl>
               </div>
               {!loaded ? (
                 <div
@@ -403,42 +442,33 @@ export function Workbench() {
                   role="status"
                 >
                   <Wrench size={34} />
-                  <h3>
-                    {busy
-                      ? 'Getting your tools ready…'
-                      : 'The catalog could not be loaded.'}
-                  </h3>
-                  <p>
-                    {busy
-                      ? 'Connecting to the shared collection.'
-                      : 'Use Retry above to reconnect.'}
-                  </p>
+                  <h2>
+                    {busy || !error ? 'Loading tools…' : 'Catalog unavailable'}
+                  </h2>
                 </div>
               ) : visible.length === 0 ? (
                 <div className="empty-state">
                   <Wrench size={34} />
-                  <h3>
+                  <h2>
                     {!tools.length
-                      ? 'A fresh workbench.'
-                      : query || category !== 'All categories'
+                      ? 'No tools yet'
+                      : query || category
                         ? 'No tools match these filters.'
                         : section === 'favorites'
-                          ? 'Keep your best tools close.'
-                          : 'Your next task starts here.'}
-                  </h3>
-                  <p>
-                    {!tools.length
-                      ? auth.status === 'approved'
-                        ? 'Add the first approved tool to the shared collection.'
-                        : 'No tools are available yet. Refresh the catalog to check for updates.'
-                      : section === 'favorites'
-                        ? 'Use the star on a tool to save it here.'
-                        : 'Explore all tools or adjust your search.'}
-                  </p>
+                          ? 'No favorites yet'
+                          : 'No recently opened tools'}
+                  </h2>
+                  {tools.length > 0 &&
+                    !query &&
+                    !category &&
+                    section === 'favorites' && (
+                      <p>Star a tool to save it here.</p>
+                    )}
                   {!tools.length && (
                     <CreationAction
                       auth={auth}
-                      onAdd={() => void openAdd()}
+                      onAdd={() => void openAdd('empty')}
+                      id="add-tool-empty"
                     />
                   )}
                 </div>
@@ -472,13 +502,18 @@ export function Workbench() {
           )}
         </main>
       </div>
-      {adding && (
+      {addSource && (
         <AddToolDialog
           auth={auth}
-          onClose={() => setAdding(false)}
+          returnFocus={() =>
+            document.getElementById(`add-tool-${addSource}`) ??
+            document.getElementById('add-tool-header') ??
+            document.querySelector<HTMLButtonElement>('.header-nav .active')
+          }
+          onClose={() => setAddSource(null)}
           onAdded={(tool) => {
             setTools((p) => [...p.filter((t) => t.id !== tool.id), tool]);
-            setAdding(false);
+            setAddSource(null);
             setNotice(`${tool.name} was added to the shared catalog.`);
             void refreshAfterSubmission();
           }}
