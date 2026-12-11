@@ -22,8 +22,6 @@ const messages: Record<string, string> = {
     'This contributor is not approved to add tools. You can still use existing tools.',
   invalid_csrf:
     'The session security check failed. Rechecking your session; retry explicitly after it succeeds.',
-  source_not_whitelisted:
-    'This GitHub hosting account is not whitelisted. Only the catalog owner can maintain approved sources.',
   tool_already_exists:
     'This URL is already in the shared catalog. Its existing details have been preserved.',
   payload_too_large:
@@ -142,7 +140,8 @@ export function AddToolDialog({
           </DialogClose>
         </div>
         <DialogDescription className="muted">
-          Use an HTTPS GitHub Pages URL from an approved host.
+          Enter an HTTPS URL from your own GitHub Pages hostname or an external
+          hostname approved for your account.
         </DialogDescription>
         <form
           onSubmit={submit}
@@ -183,9 +182,7 @@ export function AddToolDialog({
                   required
                   value={input[key]}
                   placeholder={
-                    key === 'url'
-                      ? 'https://account.github.io/tool/'
-                      : undefined
+                    key === 'url' ? 'https://tools.example.com/app/' : undefined
                   }
                   aria-invalid={!!fields[key]}
                   aria-describedby={fields[key] ? `error-${key}` : undefined}

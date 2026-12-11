@@ -59,7 +59,9 @@ export function ToolCard({
         {tool.description && <p>{tool.description}</p>}
       </div>
       <div className="card-bottom">
-        <span title={`Hosted by ${tool.githubLogin}`}>@{tool.githubLogin}</span>
+        <span title={`GitHub account @${tool.githubLogin}`}>
+          @{tool.githubLogin}
+        </span>
       </div>
     </article>
   );

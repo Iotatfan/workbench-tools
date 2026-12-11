@@ -8,12 +8,12 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AddToolDialog } from './AddToolDialog';
-import { addTool, ApiError } from '../api/toolsClient';
+import { addTool, ApiError, getTools } from '../api/toolsClient';
 import type { SessionController } from '../hooks/useSession';
-vi.mock('../api/toolsClient', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../api/toolsClient')>()),
-  addTool: vi.fn(),
-}));
+vi.mock('../api/toolsClient', async (importOriginal) => {
+  const client = await importOriginal<typeof import('../api/toolsClient')>();
+  return { ...client, addTool: vi.fn(client.addTool) };
+});
 const tool = {
   id: 'existing',
   name: 'Formatter',
@@ -26,8 +26,14 @@ const tool = {
 beforeEach(() => {
   vi.mocked(addTool).mockReset();
 });
-afterEach(cleanup);
-async function setup(overrides: Partial<SessionController> = {}) {
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+async function setup(
+  overrides: Partial<SessionController> = {},
+  url = tool.url,
+) {
   const user = userEvent.setup();
   const props = {
     auth: {
@@ -52,27 +58,79 @@ async function setup(overrides: Partial<SessionController> = {}) {
     onView: vi.fn(),
   };
   render(<AddToolDialog {...props} />);
-  await user.type(screen.getByLabelText('Deployed tool URL'), tool.url);
+  await user.type(screen.getByLabelText('Deployed tool URL'), url);
   await user.type(screen.getByLabelText('Tool name'), tool.name);
   await user.type(screen.getByLabelText('Category'), tool.category);
   return { ...props, user };
 }
-it('preserves inputs and explains a rejected hosting account', async () => {
-  vi.mocked(addTool).mockRejectedValue(
-    new ApiError('source_not_whitelisted', 'Rejected'),
+it('submits an external HTTPS URL and reads the resulting catalog entry', async () => {
+  const externalTool = {
+    ...tool,
+    id: 'external',
+    url: 'https://tools.example.com/Tool/?mode=edit#view',
+    githubLogin: 'different-contributor',
+  };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ tool: externalTool }, { status: 201 }),
+    )
+    .mockResolvedValueOnce(Response.json({ tools: [tool, externalTool] }));
+  vi.stubGlobal('fetch', fetch);
+
+  const props = await setup(
+    {},
+    'HTTPS://TOOLS.EXAMPLE.COM:443/app/../Tool/?mode=edit#view',
   );
-  const props = await setup();
   fireEvent.click(
     screen.getByRole('button', { name: 'Add to catalog', hidden: true }),
   );
-  await waitFor(() =>
-    expect(screen.getByRole('alert', { hidden: true }).textContent).toContain(
-      'not whitelisted',
+  await waitFor(() => expect(props.onAdded).toHaveBeenCalledWith(externalTool));
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/workbench/v1/tools',
+    expect.objectContaining({
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': 'csrf',
+      },
+      body: JSON.stringify({
+        name: externalTool.name,
+        description: externalTool.description,
+        url: externalTool.url,
+        category: externalTool.category,
+      }),
+    }),
+  );
+  await expect(getTools()).resolves.toEqual([tool, externalTool]);
+});
+it('shows the approval error and preserves a rejected external URL', async () => {
+  const url = 'https://unapproved.example.com/tool/';
+  const message =
+    'Submit a URL on your GitHub Pages hostname or an external hostname approved for your account.';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      Response.json(
+        { error: { code: 'source_not_whitelisted', message } },
+        { status: 403 },
+      ),
     ),
   );
+  const props = await setup({}, url);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Add to catalog', hidden: true }),
+  );
+  const alert = await screen.findByRole('alert', { hidden: true });
+  expect(alert.textContent).toContain(message);
+  expect(
+    (screen.getByLabelText('Deployed tool URL') as HTMLInputElement).value,
+  ).toBe(url);
   expect((screen.getByLabelText('Tool name') as HTMLInputElement).value).toBe(
     tool.name,
   );
+  expect(props.onAdded).not.toHaveBeenCalled();
   expect(props.onClose).not.toHaveBeenCalled();
 });
 it('does not submit an unauthenticated draft and explains direct login without a link', async () => {

@@ -1,34 +1,48 @@
 import type { ToolInput } from '../types';
 
+const dnsLabel = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+const dnsHostname = new RegExp(`^(?:${dnsLabel}\\.)+${dnsLabel}$`, 'i');
+const githubPagesHostname =
+  /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\.github\.io$/;
+const numericFinalLabel = /\.(?:[0-9]+|0x[0-9a-f]*)$/;
+
 export function canonicalToolUrl(value: string): string {
   const raw = value.trim();
+  // The backend preserves literal percent signs in queries.
+  const withoutQuery = raw.replace(/^([^?#]*)\?[^#]*/, '$1');
 
   if (
     !/^https:\/\/[^/]/i.test(raw) ||
-    /[\\\s\u0000-\u001f\u007f]/u.test(raw) ||
-    /%(?![a-f\d]{2})/i.test(raw)
+    /[\\\u0000-\u0020\u007f]/u.test(raw) ||
+    /%(?![a-f\d]{2})/i.test(withoutQuery)
   ) {
-    throw new Error('Use a deployed HTTPS GitHub Pages URL.');
+    throw new Error('Use a deployed HTTPS URL.');
   }
 
-  const authority = raw.match(/^https:\/\/([^/?#]+)/i)?.[1] ?? '';
-  if (authority.includes('@') || authority.endsWith(':')) {
-    throw new Error('Credentials and empty ports are not supported.');
-  }
-
-  const url = new URL(raw);
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    url.port ||
-    !/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\.github\.io$/.test(url.hostname)
-  ) {
+  // Check the raw hostname before URL can normalize encoded hosts or IP aliases.
+  const rawHostname =
+    raw.match(/^https:\/\/([^:/?#]+)(?::0*443)?(?=[/?#]|$)/i)?.[1] ?? '';
+  if (rawHostname.length > 253 || !dnsHostname.test(rawHostname)) {
     throw new Error(
-      'Use https://account.github.io/tool/ without credentials or a non-default port.',
+      'Use an HTTPS URL with a valid hostname and the default port.',
     );
   }
 
+  const hostname = rawHostname.toLowerCase();
+  if (
+    numericFinalLabel.test(hostname) ||
+    hostname === 'github.io' ||
+    hostname === 'github.com' ||
+    hostname === 'www.github.com' ||
+    (hostname.endsWith('.github.io') && !githubPagesHostname.test(hostname))
+  ) {
+    throw new Error('Use a valid deployed tool hostname.');
+  }
+
+  const url = new URL(raw);
+  if (url.hostname !== hostname) {
+    throw new Error('Use a valid deployed tool hostname.');
+  }
   return url.href;
 }
 
