@@ -10,46 +10,50 @@ import {
 import { Input } from '@ui-sdk/react/input';
 import { Textarea } from '@ui-sdk/react/textarea';
 import { X, Plus, ArrowUpRight } from 'lucide-react';
-import { addTool, ApiError } from '../api/toolsClient';
+import { addTool, ApiError, updateTool } from '../api/toolsClient';
 import { validateToolInput } from '../validation/toolInput';
 import { useCooldown } from '../hooks/useCooldown';
 import type { SessionController } from '../hooks/useSession';
 import type { Tool, ToolInput } from '../types';
 const messages: Record<string, string> = {
   authentication_required:
-    'Your session ended. Sign in as an approved contributor before submitting again. Your inputs are still here.',
+    'Your session ended. Sign in as an approved contributor before saving again. Your inputs are still here.',
   contributor_not_whitelisted:
-    'This contributor is not approved to add tools. You can still use existing tools.',
+    'This contributor is no longer approved to save tools. You can still use existing tools.',
   invalid_csrf:
     'The session security check failed. Rechecking your session; retry explicitly after it succeeds.',
   tool_already_exists:
     'This URL is already in the shared catalog. Its existing details have been preserved.',
   payload_too_large:
-    'The submission exceeds 8 KiB. Please shorten the description.',
-  rate_limited: 'Too many submissions. Wait a moment before trying again.',
+    'The request exceeds 8 KiB. Please shorten the description.',
+  rate_limited: 'Too many tool changes. Wait a moment before trying again.',
+  tool_not_found:
+    'This tool is no longer available to edit. Your inputs are still here.',
   service_unavailable:
     'The catalog service is temporarily unavailable. Your inputs are still here.',
 };
 export function AddToolDialog({
   auth,
+  editingTool,
   returnFocus,
   onClose,
-  onAdded,
+  onSaved,
   onDuplicate,
   onView,
 }: {
   auth: SessionController;
+  editingTool?: Tool;
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
-  onAdded: (tool: Tool) => void;
+  onSaved: (tool: Tool) => void;
   onDuplicate: () => Promise<Tool[] | null>;
   onView: (id: string) => void;
 }) {
   const [input, setInput] = useState<ToolInput>({
-    name: '',
-    description: '',
-    url: '',
-    category: '',
+    name: editingTool?.name ?? '',
+    description: editingTool?.description ?? '',
+    url: editingTool?.url ?? '',
+    category: editingTool?.category ?? '',
   });
   const [fields, setFields] = useState<
     Partial<Record<keyof ToolInput, string>>
@@ -62,13 +66,21 @@ export function AddToolDialog({
   const cooldown = useCooldown('create');
   const sessionCooldown = useCooldown('session');
   const submitting = useRef(false);
+  const wrongOwner =
+    auth.status === 'approved' &&
+    editingTool &&
+    editingTool.createdByContributorId !== auth.session?.user.id;
+  const canSave = auth.status === 'approved' && !!auth.session && !wrongOwner;
+  const submitLabel = editingTool ? 'Save changes' : 'Add to catalog';
+  const pendingLabel = editingTool ? 'Saving…' : 'Adding…';
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (
       submitting.current ||
       cooldown ||
       csrfBlocked ||
-      auth.status !== 'approved' ||
+      !canSave ||
       !auth.session
     )
       return;
@@ -84,7 +96,11 @@ export function AddToolDialog({
     submitting.current = true;
     setPending(true);
     try {
-      onAdded(await addTool(checked.value, auth.session.csrfToken));
+      const { csrfToken } = auth.session;
+      const saved = editingTool
+        ? await updateTool(editingTool.id, checked.value, csrfToken)
+        : await addTool(checked.value, csrfToken);
+      onSaved(saved);
     } catch (err) {
       const api = err as ApiError;
       setError(messages[api.code] ?? api.message);
@@ -92,7 +108,7 @@ export function AddToolDialog({
       if (api.code === 'invalid_csrf' && recoveredCsrf.current) {
         setCsrfBlocked(true);
         setError(
-          'The session/origin security check still fails. Submission is paused. Check the deployment Origin and cookie configuration before reopening the form.',
+          'The session/origin security check still fails. Check the deployment Origin and cookie configuration before reopening the form.',
         );
       } else {
         if (api.code === 'invalid_csrf') recoveredCsrf.current = true;
@@ -101,7 +117,9 @@ export function AddToolDialog({
       if (api.code === 'tool_already_exists') {
         const catalog = await onDuplicate();
         const tool = catalog?.find(
-          (t) => t.id === api.toolId || t.url === checked.value.url,
+          (t) =>
+            t.id !== editingTool?.id &&
+            (t.id === api.toolId || t.url === checked.value.url),
         );
         if (tool) setExisting(tool.id);
       }
@@ -129,7 +147,7 @@ export function AddToolDialog({
         finalFocus={returnFocus}
       >
         <div className="dialog-heading">
-          <DialogTitle>Add tool</DialogTitle>
+          <DialogTitle>{editingTool ? 'Edit tool' : 'Add tool'}</DialogTitle>
           <DialogClose
             id="close-add-tool"
             className="icon-button"
@@ -168,6 +186,7 @@ export function AddToolDialog({
                 <Textarea
                   id={`add-${key}`}
                   rows={3}
+                  disabled={pending}
                   value={input[key]}
                   aria-invalid={!!fields[key]}
                   aria-describedby={fields[key] ? `error-${key}` : undefined}
@@ -180,6 +199,7 @@ export function AddToolDialog({
                   id={`add-${key}`}
                   type={key === 'url' ? 'url' : 'text'}
                   required
+                  disabled={pending}
                   value={input[key]}
                   placeholder={
                     key === 'url' ? 'https://tools.example.com/app/' : undefined
@@ -201,6 +221,14 @@ export function AddToolDialog({
               )}
             </label>
           ))}
+          {wrongOwner && (
+            <p
+              className="form-note"
+              role="status"
+            >
+              Only the contributor who submitted this tool can edit it.
+            </p>
+          )}
           {auth.status !== 'approved' && (
             <div
               className="notice warning"
@@ -238,7 +266,7 @@ export function AddToolDialog({
               className="form-note"
               role="status"
             >
-              Submission rate limit reached. Retry in {cooldown}s.
+              Tool write rate limit reached. Retry in {cooldown}s.
             </p>
           )}
           {error && (
@@ -270,16 +298,10 @@ export function AddToolDialog({
             </DialogClose>
             <button
               className="primary-button"
-              disabled={
-                pending ||
-                auth.status !== 'approved' ||
-                !auth.session ||
-                cooldown > 0 ||
-                csrfBlocked
-              }
+              disabled={pending || !canSave || cooldown > 0 || csrfBlocked}
             >
-              <Plus size={16} />
-              {pending ? 'Adding…' : 'Add to catalog'}
+              {!editingTool && <Plus size={16} />}
+              {pending ? pendingLabel : submitLabel}
             </button>
           </div>
         </form>

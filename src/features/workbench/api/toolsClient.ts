@@ -20,7 +20,10 @@ export function parseTool(value: unknown): Tool {
     !t.id ||
     !t.name ||
     !t.category ||
-    Number.isNaN(Date.parse(t.createdAt))
+    Number.isNaN(Date.parse(t.createdAt)) ||
+    (t.createdByContributorId !== undefined &&
+      (typeof t.createdByContributorId !== 'string' ||
+        !t.createdByContributorId))
   ) {
     throw new ApiError('invalid_response', 'Invalid catalog response.');
   }
@@ -48,9 +51,8 @@ export async function addTool(
   input: ToolInput,
   csrfToken: string,
 ): Promise<Tool> {
-  const { name, description, url, category } = input;
   const data = (await request('create', '/tools', {
-    body: { name, description, url, category },
+    body: toolBody(input),
     csrfToken,
   })) as { tool?: unknown };
   try {
@@ -61,4 +63,31 @@ export async function addTool(
       'The submission response could not be confirmed. It may have been saved; an explicit retry can find an existing entry.',
     );
   }
+}
+
+export async function updateTool(
+  id: string,
+  input: ToolInput,
+  csrfToken: string,
+): Promise<Tool> {
+  const data = (await request('update', `/tools/${encodeURIComponent(id)}`, {
+    body: toolBody(input),
+    csrfToken,
+  })) as { tool?: unknown };
+  try {
+    const tool = parseTool(data?.tool);
+    if (tool.id === id) {
+      return tool;
+    }
+  } catch {
+    // An unreadable response can follow a committed update.
+  }
+  throw new ApiError(
+    'invalid_response',
+    'The update response could not be confirmed. It may have been saved. Refresh the catalog to check.',
+  );
+}
+
+function toolBody({ name, description, url, category }: ToolInput): ToolInput {
+  return { name, description, url, category };
 }

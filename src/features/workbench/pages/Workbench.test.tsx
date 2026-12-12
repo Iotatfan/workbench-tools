@@ -9,13 +9,14 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Workbench } from './Workbench';
-import { getTools } from '../api/toolsClient';
+import { getTools, updateTool } from '../api/toolsClient';
 import { getSession, logout } from '../api/authClient';
 import { ApiError, rateLimits } from '../api/client';
 import { preferencesStore, defaults } from '../storage/preferencesStore';
 vi.mock('../api/toolsClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/toolsClient')>()),
   getTools: vi.fn(),
+  updateTool: vi.fn(),
 }));
 vi.mock('../api/authClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/authClient')>()),
@@ -33,6 +34,7 @@ const tool = {
 };
 beforeEach(() => {
   vi.mocked(getTools).mockReset();
+  vi.mocked(updateTool).mockReset();
   vi.mocked(getSession)
     .mockReset()
     .mockRejectedValue(
@@ -127,9 +129,7 @@ it('launches only the freshly returned URL and unmounts revoked tools', async ()
     ])
     .mockResolvedValueOnce([]);
   render(<Workbench />);
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'JSON Formatter' }),
-  );
+  fireEvent.click(await screen.findByText(tool.description));
   const frame = await screen.findByTitle('JSON Formatter — embedded tool');
   expect(frame.getAttribute('src')).toBe('https://approved.github.io/new/');
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin');
@@ -138,6 +138,98 @@ it('launches only the freshly returned URL and unmounts revoked tools', async ()
   await waitFor(() =>
     expect(screen.queryByTitle('JSON Formatter — embedded tool')).toBeNull(),
   );
+});
+
+it('shows Edit only for the matching contributor ID', async () => {
+  vi.mocked(getSession).mockResolvedValue({
+    user: { id: 'owner', githubUserId: '1', githubLogin: 'renamed' },
+    csrfToken: 'csrf',
+  });
+  vi.mocked(getTools).mockResolvedValue([
+    { ...tool, createdByContributorId: 'owner' },
+    {
+      ...tool,
+      id: 'other',
+      name: 'Other tool',
+      githubLogin: 'renamed',
+      createdByContributorId: 'another-owner',
+    },
+    { ...tool, id: 'legacy', name: 'Legacy tool', githubLogin: 'renamed' },
+  ]);
+  render(<Workbench />);
+
+  await screen.findByRole('button', { name: 'Edit JSON Formatter' });
+  expect(screen.queryByRole('button', { name: 'Edit Other tool' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Edit Legacy tool' })).toBeNull();
+});
+
+it('keeps the saved tool when an older catalog read finishes and revalidation fails', async () => {
+  const user = userEvent.setup();
+  const original = { ...tool, createdByContributorId: 'owner' };
+  const edited = {
+    ...original,
+    name: 'Saved Formatter',
+    url: 'https://approved.github.io/edited/',
+  };
+  let finishOlderRead!: (tools: (typeof original)[]) => void;
+  const olderRead = new Promise<(typeof original)[]>((resolve) => {
+    finishOlderRead = resolve;
+  });
+  vi.mocked(getSession).mockResolvedValue({
+    user: { id: 'owner', githubUserId: '1', githubLogin: 'approved' },
+    csrfToken: 'csrf',
+  });
+  vi.mocked(getTools)
+    .mockResolvedValueOnce([original])
+    .mockReturnValueOnce(olderRead)
+    .mockRejectedValueOnce(new Error('Refresh failed'));
+  vi.mocked(updateTool).mockResolvedValue(edited);
+  render(<Workbench />);
+
+  const edit = await screen.findByRole('button', {
+    name: 'Edit JSON Formatter',
+  });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Favorite JSON Formatter' }),
+  );
+  expect(preferencesStore.getSnapshot().value.favoriteIds).toEqual([
+    original.id,
+  ]);
+  expect(getTools).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  fireEvent.click(edit);
+  const name = screen.getByLabelText('Tool name') as HTMLInputElement;
+  const url = screen.getByLabelText('Deployed tool URL') as HTMLInputElement;
+  expect(name.value).toBe(original.name);
+  expect(url.value).toBe(original.url);
+  await user.clear(name);
+  await user.type(name, edited.name);
+  await user.clear(url);
+  await user.type(url, edited.url);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Save changes', hidden: true }),
+  );
+  await screen.findByRole('button', { name: edited.name });
+  expect(updateTool).toHaveBeenCalledWith(
+    original.id,
+    {
+      name: edited.name,
+      description: edited.description,
+      url: edited.url,
+      category: edited.category,
+    },
+    'csrf',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Unfavorite Saved Formatter' }),
+  ).toBeTruthy();
+
+  finishOlderRead([original]);
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Refresh failed',
+  );
+  expect(screen.queryByRole('button', { name: original.name })).toBeNull();
+  expect(screen.getByRole('button', { name: edited.name })).toBeTruthy();
 });
 it('retains stale catalog on failed refresh and prevents new launches', async () => {
   vi.mocked(getTools)

@@ -37,6 +37,9 @@ import { ToolViewer } from '../components/ToolViewer';
 import type { LocalPreferences, Tool } from '../types';
 type Section = 'all' | 'favorites' | 'recent';
 type Page = 'catalog' | 'login' | 'callback';
+type ToolDialog =
+  | { source: 'header' | 'empty' }
+  | { source: 'edit'; tool: Tool };
 type CatalogPreferences = LocalPreferences['preferences'];
 const sortOptions: { value: CatalogPreferences['sort']; label: string }[] = [
   { value: 'name', label: 'Name: A–Z' },
@@ -115,18 +118,21 @@ export function Workbench() {
   const [section, setSection] = useState<Section>('all');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
-  const [addSource, setAddSource] = useState<'header' | 'empty' | null>(null);
+  const [toolDialog, setToolDialog] = useState<ToolDialog | null>(null);
   const [active, setActive] = useState<Tool | null>(null);
   const [notice, setNotice] = useState('');
   const [launchPending, setLaunchPending] = useState(false);
   const { value: local, warning } = usePreferences();
   const pending = useRef<Promise<Tool[] | null> | null>(null);
   const lastSuccessfulRead = useRef(0);
+  const catalogVersion = useRef(0);
   const refresh = useCallback((): Promise<Tool[] | null> => {
     if (pending.current) return pending.current;
+    const version = catalogVersion.current;
     setBusy(true);
     pending.current = getTools()
       .then((list) => {
+        if (version !== catalogVersion.current) return null;
         lastSuccessfulRead.current = Date.now();
         setTools(list);
         setCategory((current) =>
@@ -144,6 +150,7 @@ export function Workbench() {
         return list;
       })
       .catch((err) => {
+        if (version !== catalogVersion.current) return null;
         setError(
           err instanceof Error
             ? err.message
@@ -172,11 +179,30 @@ export function Workbench() {
   async function openAdd(source: 'header' | 'empty') {
     if (auth.status !== 'approved') return;
     const session = await auth.refresh();
-    if (session) setAddSource(source);
+    if (session) setToolDialog({ source });
   }
   async function signOut() {
     const confirmed = await auth.signOut();
-    if (confirmed) setAddSource(null);
+    if (confirmed) setToolDialog(null);
+  }
+  function acceptSavedTool(tool: Tool) {
+    // Ignore any read that started before the save was confirmed.
+    catalogVersion.current++;
+    setTools((current) => [
+      ...current.filter((entry) => entry.id !== tool.id),
+      tool,
+    ]);
+    setActive((current) => {
+      if (current?.id !== tool.id) return current;
+      return current.url === tool.url ? tool : null;
+    });
+    setToolDialog(null);
+    setNotice(
+      toolDialog?.source === 'edit'
+        ? `${tool.name} was updated.`
+        : `${tool.name} was added to the shared catalog.`,
+    );
+    void refreshAfterSubmission();
   }
   const markRecent = (id: string) =>
     preferencesStore.update((p) => ({
@@ -203,6 +229,8 @@ export function Workbench() {
     setLaunchPending(false);
   }
   const favorites = tools.filter((t) => local.favoriteIds.includes(t.id));
+  const contributorId =
+    auth.status === 'approved' ? auth.session?.user.id : undefined;
   const recents = tools.filter((t) =>
     local.recent.some((r) => r.toolId === t.id),
   );
@@ -485,6 +513,12 @@ export function Workbench() {
                         !!error || launchPending || busy || catalogCooldown > 0
                       }
                       favorite={local.favoriteIds.includes(tool.id)}
+                      onEdit={
+                        contributorId &&
+                        tool.createdByContributorId === contributorId
+                          ? () => setToolDialog({ source: 'edit', tool })
+                          : undefined
+                      }
                       onFavorite={() =>
                         preferencesStore.update((p) => ({
                           ...p,
@@ -502,21 +536,26 @@ export function Workbench() {
           )}
         </main>
       </div>
-      {addSource && (
+      {toolDialog && (
         <AddToolDialog
           auth={auth}
+          editingTool={
+            toolDialog.source === 'edit' ? toolDialog.tool : undefined
+          }
           returnFocus={() =>
-            document.getElementById(`add-tool-${addSource}`) ??
+            document.getElementById(
+              toolDialog.source === 'edit'
+                ? `edit-tool-${toolDialog.tool.id}`
+                : `add-tool-${toolDialog.source}`,
+            ) ??
+            (toolDialog.source === 'edit'
+              ? document.querySelector<HTMLInputElement>('.search-box input')
+              : null) ??
             document.getElementById('add-tool-header') ??
             document.querySelector<HTMLButtonElement>('.header-nav .active')
           }
-          onClose={() => setAddSource(null)}
-          onAdded={(tool) => {
-            setTools((p) => [...p.filter((t) => t.id !== tool.id), tool]);
-            setAddSource(null);
-            setNotice(`${tool.name} was added to the shared catalog.`);
-            void refreshAfterSubmission();
-          }}
+          onClose={() => setToolDialog(null)}
+          onSaved={acceptSavedTool}
           onDuplicate={refreshAfterSubmission}
           onView={(id) => void launch(id)}
         />

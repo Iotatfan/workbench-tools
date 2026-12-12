@@ -8,11 +8,16 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AddToolDialog } from './AddToolDialog';
-import { addTool, ApiError, getTools } from '../api/toolsClient';
+import { addTool, ApiError, getTools, updateTool } from '../api/toolsClient';
 import type { SessionController } from '../hooks/useSession';
+import type { Tool } from '../types';
 vi.mock('../api/toolsClient', async (importOriginal) => {
   const client = await importOriginal<typeof import('../api/toolsClient')>();
-  return { ...client, addTool: vi.fn(client.addTool) };
+  return {
+    ...client,
+    addTool: vi.fn(client.addTool),
+    updateTool: vi.fn(client.updateTool),
+  };
 });
 const tool = {
   id: 'existing',
@@ -25,6 +30,7 @@ const tool = {
 };
 beforeEach(() => {
   vi.mocked(addTool).mockReset();
+  vi.mocked(updateTool).mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -33,6 +39,7 @@ afterEach(() => {
 async function setup(
   overrides: Partial<SessionController> = {},
   url = tool.url,
+  editingTool?: Tool,
 ) {
   const user = userEvent.setup();
   const props = {
@@ -53,15 +60,18 @@ async function setup(
       ...overrides,
     } satisfies SessionController,
     onClose: vi.fn(),
-    onAdded: vi.fn(),
+    onSaved: vi.fn(),
     onDuplicate: vi.fn().mockResolvedValue([tool]),
     onView: vi.fn(),
+    editingTool,
   };
-  render(<AddToolDialog {...props} />);
-  await user.type(screen.getByLabelText('Deployed tool URL'), url);
-  await user.type(screen.getByLabelText('Tool name'), tool.name);
-  await user.type(screen.getByLabelText('Category'), tool.category);
-  return { ...props, user };
+  const view = render(<AddToolDialog {...props} />);
+  if (!editingTool) {
+    await user.type(screen.getByLabelText('Deployed tool URL'), url);
+    await user.type(screen.getByLabelText('Tool name'), tool.name);
+    await user.type(screen.getByLabelText('Category'), tool.category);
+  }
+  return { ...props, user, view };
 }
 it('submits an external HTTPS URL and reads the resulting catalog entry', async () => {
   const externalTool = {
@@ -85,7 +95,7 @@ it('submits an external HTTPS URL and reads the resulting catalog entry', async 
   fireEvent.click(
     screen.getByRole('button', { name: 'Add to catalog', hidden: true }),
   );
-  await waitFor(() => expect(props.onAdded).toHaveBeenCalledWith(externalTool));
+  await waitFor(() => expect(props.onSaved).toHaveBeenCalledWith(externalTool));
   expect(fetch).toHaveBeenCalledWith(
     '/api/workbench/v1/tools',
     expect.objectContaining({
@@ -111,12 +121,14 @@ it('shows the approval error and preserves a rejected external URL', async () =>
     'Submit a URL on your GitHub Pages hostname or an external hostname approved for your account.';
   vi.stubGlobal(
     'fetch',
-    vi.fn().mockResolvedValue(
-      Response.json(
-        { error: { code: 'source_not_whitelisted', message } },
-        { status: 403 },
+    vi
+      .fn()
+      .mockResolvedValue(
+        Response.json(
+          { error: { code: 'source_not_whitelisted', message } },
+          { status: 403 },
+        ),
       ),
-    ),
   );
   const props = await setup({}, url);
   fireEvent.click(
@@ -130,7 +142,7 @@ it('shows the approval error and preserves a rejected external URL', async () =>
   expect((screen.getByLabelText('Tool name') as HTMLInputElement).value).toBe(
     tool.name,
   );
-  expect(props.onAdded).not.toHaveBeenCalled();
+  expect(props.onSaved).not.toHaveBeenCalled();
   expect(props.onClose).not.toHaveBeenCalled();
 });
 it('does not submit an unauthenticated draft and explains direct login without a link', async () => {
@@ -191,7 +203,7 @@ it('refreshes duplicates and offers the existing record without overwriting it',
   fireEvent.click(button);
   expect(props.onDuplicate).toHaveBeenCalledOnce();
   expect(props.onView).toHaveBeenCalledWith(tool.id);
-  expect(props.onAdded).not.toHaveBeenCalled();
+  expect(props.onSaved).not.toHaveBeenCalled();
 });
 it('prevents repeated submissions while pending', async () => {
   let resolve!: (value: typeof tool) => void;
@@ -213,5 +225,44 @@ it('prevents repeated submissions while pending', async () => {
   expect(screen.getByRole('dialog')).toBeTruthy();
   expect(props.onClose).not.toHaveBeenCalled();
   resolve(tool);
-  await waitFor(() => expect(props.onAdded).toHaveBeenCalledWith(tool));
+  await waitFor(() => expect(props.onSaved).toHaveBeenCalledWith(tool));
+});
+
+it('preserves an edit draft and blocks saving if the recovered user is not the owner', async () => {
+  const csrfError = new ApiError(
+    'invalid_csrf',
+    'CSRF',
+    undefined,
+    undefined,
+    403,
+  );
+  vi.mocked(updateTool).mockRejectedValue(csrfError);
+  const editingTool = { ...tool, createdByContributorId: 'contributor' };
+  const { view, user, ...props } = await setup({}, tool.url, editingTool);
+  const name = screen.getByLabelText('Tool name') as HTMLInputElement;
+  await user.type(name, ' updated');
+  const button = screen.getByRole('button', {
+    name: 'Save changes',
+    hidden: true,
+  }) as HTMLButtonElement;
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(props.auth.handleError).toHaveBeenCalledWith(csrfError),
+  );
+
+  const session = props.auth.session!;
+  view.rerender(
+    <AddToolDialog
+      {...props}
+      auth={{
+        ...props.auth,
+        session: { ...session, user: { ...session.user, id: 'other' } },
+      }}
+    />,
+  );
+  expect(name.value).toBe(`${tool.name} updated`);
+  expect(button.disabled).toBe(true);
+  fireEvent.submit(button.closest('form')!);
+  expect(updateTool).toHaveBeenCalledOnce();
+  expect(props.onSaved).not.toHaveBeenCalled();
 });

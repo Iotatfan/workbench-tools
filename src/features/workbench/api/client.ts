@@ -1,4 +1,4 @@
-export type Operation = 'catalog' | 'create' | 'session' | 'logout';
+export type Operation = 'catalog' | 'create' | 'update' | 'session' | 'logout';
 
 export class ApiError extends Error {
   constructor(
@@ -16,11 +16,15 @@ export class ApiError extends Error {
 export const apiUrl = (path: string) =>
   `${(import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')}/api/workbench/v1${path}`;
 
-const cooldowns = new Map<Operation, number>();
+function cooldownScope(operation: Operation): Exclude<Operation, 'update'> {
+  return operation === 'update' ? 'create' : operation;
+}
+
+const cooldowns = new Map<ReturnType<typeof cooldownScope>, number>();
 const listeners = new Set<() => void>();
 
 export const rateLimits = {
-  until: (operation: Operation) => cooldowns.get(operation) ?? 0,
+  until: (operation: Operation) => cooldowns.get(cooldownScope(operation)) ?? 0,
 
   subscribe(listener: () => void) {
     listeners.add(listener);
@@ -65,7 +69,13 @@ export async function request(
     );
   }
 
-  const mutation = operation === 'create' || operation === 'logout';
+  const method =
+    operation === 'update'
+      ? 'PUT'
+      : operation === 'create' || operation === 'logout'
+        ? 'POST'
+        : 'GET';
+  const mutation = method !== 'GET';
   if (mutation && !csrfToken) {
     throw new ApiError(
       'authentication_required',
@@ -81,7 +91,7 @@ export async function request(
 
   try {
     const response = await fetch(apiUrl(path), {
-      method: mutation ? 'POST' : 'GET',
+      method,
       signal: controller.signal,
       credentials: operation === 'catalog' ? 'omit' : 'include',
       cache: 'no-store',
@@ -108,7 +118,7 @@ export async function request(
 
       if (response.status === 429) {
         retryAt = retryDeadline(response.headers.get('Retry-After'));
-        cooldowns.set(operation, retryAt);
+        cooldowns.set(cooldownScope(operation), retryAt);
         listeners.forEach((listener) => listener());
       }
 
@@ -134,9 +144,11 @@ export async function request(
         'invalid_response',
         operation === 'create'
           ? 'The submission could not be confirmed. It may have been saved; an explicit retry can find an existing entry.'
-          : operation === 'logout'
-            ? 'Sign out could not be confirmed. Recheck the session before trying again.'
-            : 'The service returned an invalid response. Please retry.',
+          : operation === 'update'
+            ? 'The update could not be confirmed. It may have been saved. Refresh the catalog to check.'
+            : operation === 'logout'
+              ? 'Sign out could not be confirmed. Recheck the session before trying again.'
+              : 'The service returned an invalid response. Please retry.',
       );
     }
     return data;
@@ -149,9 +161,11 @@ export async function request(
       'network_error',
       operation === 'create'
         ? 'The request could not be confirmed. It may have been saved; retrying the same URL will find an existing entry.'
-        : operation === 'logout'
-          ? 'Sign out could not be confirmed. Recheck the session before trying again.'
-          : 'Could not reach the service. Check your connection and retry.',
+        : operation === 'update'
+          ? 'The update could not be confirmed. It may have been saved. Refresh the catalog to check.'
+          : operation === 'logout'
+            ? 'Sign out could not be confirmed. Recheck the session before trying again.'
+            : 'Could not reach the service. Check your connection and retry.',
     );
   } finally {
     clearTimeout(timeout);

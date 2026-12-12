@@ -1,36 +1,78 @@
-import {
-  ArrowUpRight,
-  Star,
-  Code2,
-  FileText,
-  Palette,
-  Wrench,
-} from 'lucide-react';
+import { useId } from 'react';
+import { Star } from 'lucide-react';
 import type { Tool } from '../types';
-const icons = [Code2, FileText, Palette, Wrench];
+
 export function ToolCard({
   tool,
   favorite,
   disabled,
   onFavorite,
   onOpen,
+  onEdit,
 }: {
   tool: Tool;
   favorite: boolean;
   disabled: boolean;
   onFavorite: () => void;
   onOpen: () => void;
+  onEdit?: () => void;
 }) {
-  const index =
-    [...tool.category].reduce((n, c) => n + c.charCodeAt(0), 0) % icons.length;
-  const Icon = icons[index];
+  const nameId = useId();
+  const metadataId = useId();
+  const descriptionId = useId();
+
   return (
     <article className="tool-card">
-      <div className="card-top">
-        <div className={`tool-icon color-${index}`}>
-          <Icon size={23} />
-        </div>
+      <button
+        type="button"
+        className="tool-card-open"
+        aria-labelledby={nameId}
+        aria-describedby={
+          tool.description ? `${metadataId} ${descriptionId}` : metadataId
+        }
+        disabled={disabled}
+        onClick={onOpen}
+      >
+        <span className="tool-card-summary">
+          <span
+            id={nameId}
+            className="tool-card-name"
+          >
+            {tool.name}
+          </span>
+          <span
+            id={metadataId}
+            className="tool-card-meta"
+          >
+            <span>{tool.category}</span>
+            <span title={`GitHub account @${tool.githubLogin}`}>
+              @{tool.githubLogin}
+            </span>
+          </span>
+        </span>
+        {tool.description && (
+          <span
+            id={descriptionId}
+            className="tool-card-description"
+          >
+            {tool.description}
+          </span>
+        )}
+      </button>
+      <div className="tool-card-actions">
+        {onEdit && (
+          <button
+            type="button"
+            id={`edit-tool-${tool.id}`}
+            className="tool-card-edit icon-button"
+            aria-label={`Edit ${tool.name}`}
+            onClick={onEdit}
+          >
+            Edit
+          </button>
+        )}
         <button
+          type="button"
           className={`icon-button favorite ${favorite ? 'selected' : ''}`}
           aria-label={`${favorite ? 'Unfavorite' : 'Favorite'} ${tool.name}`}
           aria-pressed={favorite}
@@ -39,29 +81,9 @@ export function ToolCard({
           <Star
             size={17}
             fill={favorite ? 'currentColor' : 'none'}
+            aria-hidden="true"
           />
         </button>
-      </div>
-      <div className="card-content">
-        <span className="category-label">{tool.category}</span>
-        <h3>
-          <button
-            disabled={disabled}
-            onClick={onOpen}
-          >
-            {tool.name}
-            <ArrowUpRight
-              size={15}
-              aria-hidden="true"
-            />
-          </button>
-        </h3>
-        {tool.description && <p>{tool.description}</p>}
-      </div>
-      <div className="card-bottom">
-        <span title={`GitHub account @${tool.githubLogin}`}>
-          @{tool.githubLogin}
-        </span>
       </div>
     </article>
   );

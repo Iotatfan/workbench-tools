@@ -6,6 +6,7 @@ export type Tool = {
   category: string;
   githubLogin: string;
   createdAt: string;
+  createdByContributorId?: string;
 };
 export type ToolInput = Pick<Tool, 'name' | 'description' | 'url' | 'category'>;
 export type LaunchMode = 'embedded' | 'external';
